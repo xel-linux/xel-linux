@@ -134,7 +134,7 @@ time if something looks wrong; those off by default are opt-in for testing.
 
 | Variable | Default | What it does |
 |---|---|---|
-| `XEL_F16_ROUND` | native | Half-precision shader maths runs natively on the GPU. `=exact` rounds every result as before (slower, use it to rule out precision artefacts). |
+| `XEL_F16_ROUND=native` | off (exact) | Half-precision shader maths on the GPU's own 16-bit conversion instead of the console's rounding spelled out. Faster, but it brings back the mouth bug in close-ups (teeth through the lip), so it is opt-in. |
 | `XEL_VK_MERGE_INDIRECT` | on | Runs of the title's single-draw `ExecuteIndirect`s (thousands a frame) go to the GPU as one multi-draw. `=0` turns it off. |
 | `XEL_VK_DEPTH_TWIN` | on | A pass that cannot write depth no longer ends with a copy of the depth image into the copies shaders read it through. `=0` turns it off. |
 | `XEL_VK_CLAMPS` | on | Fewer passes of the program that bounds the title's indirect arguments, and fewer barriers around them. `=0` turns it off. |

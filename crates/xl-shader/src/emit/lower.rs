@@ -2072,8 +2072,11 @@ pub(super) enum F16Round {
 /// The rounding of 16-bit float results. On RADV (measured on an RX 7900 XTX with the
 /// title's blend-shape passes, the mouth's) the host's `f32tof16` (`PackHalf2x16`, which
 /// RADV makes `v_cvt_pkrtz`) rounds toward zero: every inexact sum came out one place low,
-/// and the passes accumulate. So not on Windows only: `XEL_F16_ROUND=exact` the exact
-/// spelling of earlier builds, `native` (the default) the host's 16-bit conversion.
+/// and the passes accumulate. So not on Windows only: `XEL_F16_ROUND=exact` (the default)
+/// the exact spelling, `native` the host's 16-bit conversion. Native is opt-in: with it the
+/// intro's close-ups showed the upper teeth through the lip again (2026-12-11), the
+/// blend-shape bug the exact spelling fixed, though the card's conversion and fused
+/// multiply-add round as the console's in isolation (`xl-vk/tests/f16_round.rs`).
 pub(super) fn f16_round() -> F16Round {
     #[cfg(test)]
     if let Some(on) = TEST_F16_NEAREST.get() {
@@ -2093,8 +2096,8 @@ pub(super) fn f16_round() -> F16Round {
 fn f16_round_setting() -> F16Round {
     static ROUND: std::sync::OnceLock<F16Round> = std::sync::OnceLock::new();
     *ROUND.get_or_init(|| match crate::envs::var("XEL_F16_ROUND").ok().as_deref().map(str::trim) {
-        Some("exact") => F16Round::Exact,
-        _ => F16Round::Native,
+        Some("native") => F16Round::Native,
+        _ => F16Round::Exact,
     })
 }
 

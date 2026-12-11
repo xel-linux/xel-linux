@@ -270,13 +270,12 @@ fn has_op(words: &[u32], op: u32, at: usize, value: u32) -> bool {
     false
 }
 
-/// 16-bit float results rounded by the host's own conversion (`XEL_F16_ROUND`, `native` by
-/// default off Windows): an `OpFConvert` to a 16-bit float and a 16-bit `Fma`, not `PackHalf2x16` (which RADV
+/// 16-bit float results rounded by the host's own conversion (`XEL_F16_ROUND=native`, opt-in): an `OpFConvert` to a 16-bit float and a 16-bit `Fma`, not `PackHalf2x16` (which RADV
 /// makes a conversion toward zero), and a module `spirv-val` takes.
 #[test]
 fn native_16_bit_rounding_is_a_16_bit_conversion() {
-    if std::env::var("XEL_F16_ROUND").is_ok_and(|v| v.trim() == "exact") {
-        println!("SKIPPED: XEL_F16_ROUND=exact");
+    if !std::env::var("XEL_F16_ROUND").is_ok_and(|v| v.trim() == "native") {
+        println!("SKIPPED: XEL_F16_ROUND=native not set");
         return;
     }
     let body = [

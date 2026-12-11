@@ -1,4 +1,4 @@
-//! What translations with `XEL_F16_ROUND=native` (the default off Windows) rely on, on the
+//! What translations with `XEL_F16_ROUND=native` (opt-in) rely on, on the
 //! card: its conversion of an f32 to a 16-bit float (`OpFConvert`) rounds to nearest, ties to
 //! even, as the console's 16-bit float operations do, and its fused multiply-add of three
 //! 16-bit floats (`Fma`) rounds once. On RADV only (other drivers may round otherwise; the
