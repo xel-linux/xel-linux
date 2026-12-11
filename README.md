@@ -118,8 +118,8 @@ These are set as environment variables, for example `XEL_LOG=info ./target/relea
 |---|---|
 | `XEL_LOG=info` | Log level (`error`, `warn`, `info`, `debug`, `trace`, or a `tracing` filter). |
 | `XEL_CONSOLE=series-x` | Console model the title sees: `series-x` (default) or `series-s` (less memory, 1080p, its own tiling and upscaler). |
-| `XEL_RESOLUTION=1440p` | Output resolution: `4k`, `1440p`, `1080p`, `936p`, `720p` or `native` (the title's saved one). Default 1440p on Series X, 1080p on Series S (which is held to 1080p and below). The HUD keeps its size. `XEL_OUTPUT=<w>x<h>` is the older name. |
-| `XEL_UI_SCALED=0` | Below 4K, lay the interface out for the output instead of at 4K scaled down. |
+| `XEL_RESOLUTION=1440p` | Output resolution: `4k`, `1440p`, `1080p`, `936p`, `720p` or `native` (the title's saved one). Default 1440p on Series X, 1080p on Series S (which is held to 1080p and below). `XEL_OUTPUT=<w>x<h>` is the older name. |
+| `XEL_UI_SCALED=1` | Below 4K, lay the interface out at 4K and scale it down, so the HUD keeps its size. Off by default: it currently leaves the title on a black screen at start. |
 | `XEL_SERIES_S_TAA=1` | On Series S, the title's own upscaler instead of FidelityFX (as on Series X). |
 | `XEL_DATA=<dir>` | Where saves and settings are kept. |
 | `XEL_SHADER_CACHE=<dir>` | Where translated shaders are cached. |

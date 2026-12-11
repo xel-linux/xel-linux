@@ -28,8 +28,9 @@
 //!   4K surfaces and two of the output's size, 64 KiB tiles) is resized to
 //!   match: `mov ecx, 0x4000000` at +0x247AD4A (Series X) or `mov eax,
 //!   0x5200000` at +0x247AD45 (Series S); without that the title stops at
-//!   its pool check (+0x247AF2D). `XEL_UI_SCALED=0` leaves both alone
-//!   (the interface is then laid out for the output itself).
+//!   its pool check (+0x247AF2D). Only with `XEL_UI_SCALED=1` (off by
+//!   default: it left the title on a black screen at start); otherwise both
+//!   are left alone and the interface is laid out for the output itself.
 //!
 //! **Series S upscaler** (`XEL_SERIES_S_TAA=1`, off by default): on Series
 //! S the title picks AMD's FidelityFX upscaler (mode 7, when its caps have
@@ -304,10 +305,12 @@ fn series_s_taa(console: Console, env: &dyn Fn(&str) -> Option<String>) -> bool 
     console == Console::SeriesS && env("XEL_SERIES_S_TAA").is_some_and(|v| v.trim() == "1")
 }
 
-/// `XEL_UI_SCALED=0`: the interface is laid out for the output (no legacy
-/// layout, the UI pool left as it is).
+/// `XEL_UI_SCALED=1`: the legacy 4K interface layout and the UI pool
+/// resized for it. Off unless asked: with it on, two runs in two stayed on
+/// a black screen from the start, drawing half as much from the second
+/// frame on (2026-12-11); off, the interface is laid out for the output.
 fn ui_scaled(env: &dyn Fn(&str) -> Option<String>) -> bool {
-    env("XEL_UI_SCALED").is_none_or(|v| v.trim() != "0")
+    env("XEL_UI_SCALED").is_some_and(|v| v.trim() == "1")
 }
 
 /// The log lines for a run on `console` at `chosen` (one for each).
@@ -343,9 +346,9 @@ fn describe(console: Console, chosen: &Chosen, ui_scaled: bool) -> [String; 2] {
             if (w, h) == LEGACY_UI {
                 "at its own 4K layout"
             } else if ui_scaled {
-                "laid out at 4K and scaled to the output (XEL_UI_SCALED=0: laid out for the output)"
+                "laid out at 4K and scaled to the output (XEL_UI_SCALED=1)"
             } else {
-                "laid out for the output (XEL_UI_SCALED=0)"
+                "laid out for the output (XEL_UI_SCALED=1: at 4K and scaled)"
             }
         ),
     };
@@ -490,7 +493,7 @@ mod tests {
         let [console_line, output_line] = describe(Console::SeriesX, &x, true);
         assert!(console_line.contains("Xbox Series X") && console_line.contains("13824 MiB"), "{console_line}");
         assert!(output_line.contains("2560x1440 output (default)"), "{output_line}");
-        assert!(ui_scaled(&env(&[])) && !ui_scaled(&env(&[("XEL_UI_SCALED", "0")])));
+        assert!(!ui_scaled(&env(&[])) && ui_scaled(&env(&[("XEL_UI_SCALED", "1")])) && !ui_scaled(&env(&[("XEL_UI_SCALED", "0")])));
     }
 
     #[test]
