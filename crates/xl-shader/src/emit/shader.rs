@@ -868,7 +868,16 @@ impl Shader {
                 } else {
                     index
                 };
-                self.slot_index_of(block, index, table)
+                // The id read back is clamped too, to the null slot (the
+                // slot after the table's): an index past the heap faults
+                // on RDNA (an SQC read past the descriptor buffer, device
+                // lost), as LARP and VODKA clamp their final index.
+                let id = self.slot_index_of(block, index, table);
+                let null = self.m.i32(table + 1);
+                let i32t = self.t.i32;
+                let v = self.op(block, "binary.i32", Attr::ReadNone, i32t, 40, &[id, null]);
+                self.m.tag(v, super::bitcode::Tag::Clamp);
+                v
             }
             _ => index,
         };
