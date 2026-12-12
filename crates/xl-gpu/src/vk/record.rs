@@ -93,7 +93,7 @@ pub(crate) enum Cmd {
     /// `count` (0: `max`).
     Indirect { kind: u32, stride: u32, max: u32, args: u64, count: u64 },
     /// What follows waits for a title memory value (`WaitForValue`).
-    WaitValue { address: u64, comparison: u32, reference: u64, wide: bool },
+    WaitValue { address: u64, comparison: u32, reference: u64, wide: bool, mask: u32 },
     /// Host ray-tracing structures built, rehydrated or copied
     /// (`crate::rt`, `XEL_HOST_RT=1`).
     Rt(Arc<crate::rt::Op>),
@@ -4150,8 +4150,8 @@ fn run_some(gpu: &Gpu, lists: &[&Recording], from: (usize, usize), hold: bool) -
             if ci < merged_to {
                 continue;
             }
-            if let Cmd::WaitValue { address, comparison, reference, wide } = c {
-                let wait = crate::list::ValueWait::new(*address, *comparison, *reference, *wide);
+            if let Cmd::WaitValue { address, comparison, reference, wide, mask } = c {
+                let wait = crate::list::ValueWait::new(*address, *comparison, *reference, *wide).masked(*mask);
                 if !wait.met() && !met_by_order(gpu, &wait, &replay.value_writes) {
                     cut = Some((li, ci, wait));
                     break;
@@ -4532,10 +4532,10 @@ mod tests {
         let first = Recording { cmds: vec![Cmd::Write { address: va + 0x200, value: 7, bytes: 4 }], pipeline: 0 };
         let second = Recording {
             cmds: vec![
-                Cmd::WaitValue { address: va + 0x200, comparison: 7, reference: 7, wide: false },
+                Cmd::WaitValue { address: va + 0x200, comparison: 7, reference: 7, wide: false, mask: u32::MAX },
                 Cmd::Write { address: va + 0x208, value: 9, bytes: 4 },
                 // Not met by anything written: this one cuts.
-                Cmd::WaitValue { address: va + 0x20c, comparison: 3, reference: 1, wide: false },
+                Cmd::WaitValue { address: va + 0x20c, comparison: 3, reference: 1, wide: false, mask: u32::MAX },
                 Cmd::Write { address: va + 0x204, value: 3, bytes: 4 },
             ],
             pipeline: 0,
@@ -4571,7 +4571,7 @@ mod tests {
                 Cmd::CopyMemory { dst: va + 0x100, src: va, len: 16 },
                 Cmd::Barrier,
                 Cmd::Write { address: va + 0x200, value: 7, bytes: 4 },
-                Cmd::WaitValue { address: va + 0x200, comparison: 7, reference: 7, wide: false },
+                Cmd::WaitValue { address: va + 0x200, comparison: 7, reference: 7, wide: false, mask: u32::MAX },
                 Cmd::Write { address: va + 0x208, value: 0x0123_4567_89ab_cdef, bytes: 8 },
             ],
             pipeline: 0,
@@ -4899,7 +4899,7 @@ mod tests {
                 // clears 0x200 (run twice, 0x208 would end up 0).
                 Cmd::CopyMemory { dst: va + 0x208, src: va + 0x200, len: 4 },
                 Cmd::Write { address: va + 0x200, value: 0, bytes: 4 },
-                Cmd::WaitValue { address: va + 0x100, comparison: 7, reference: 0x77, wide: false },
+                Cmd::WaitValue { address: va + 0x100, comparison: 7, reference: 0x77, wide: false, mask: u32::MAX },
                 Cmd::CopyMemory { dst: va + 0x300, src: va + 0x100, len: 4 },
             ],
             pipeline: 0,
@@ -4930,7 +4930,7 @@ mod tests {
         let waiting = Recording {
             cmds: vec![
                 Cmd::Write { address: va + 0x108, value: 1, bytes: 4 },
-                Cmd::WaitValue { address: va + 0x100, comparison: 7, reference: 5, wide: false },
+                Cmd::WaitValue { address: va + 0x100, comparison: 7, reference: 5, wide: false, mask: u32::MAX },
                 Cmd::Write { address: va + 0x10c, value: 2, bytes: 4 },
             ],
             pipeline: 0,
@@ -4988,10 +4988,10 @@ mod tests {
         let waiting = Recording {
             cmds: vec![
                 Cmd::Write { address: va + 0x108, value: 1, bytes: 4 },
-                Cmd::WaitValue { address: va + 0x100, comparison: 7, reference: 5, wide: false },
+                Cmd::WaitValue { address: va + 0x100, comparison: 7, reference: 5, wide: false, mask: u32::MAX },
                 Cmd::CopyMemory { dst: va + 0x10c, src: va + 0x100, len: 4 },
                 Cmd::Write { address: va + 0x104, value: 2, bytes: 4 },
-                Cmd::WaitValue { address: va + 0x120, comparison: 7, reference: 7, wide: false },
+                Cmd::WaitValue { address: va + 0x120, comparison: 7, reference: 7, wide: false, mask: u32::MAX },
                 Cmd::CopyMemory { dst: va + 0x124, src: va + 0x120, len: 4 },
             ],
             pipeline: 0,
@@ -5054,7 +5054,7 @@ mod tests {
         // copies and barriers (only in the benchmark: a test's frames
         // record in under a millisecond).
         let frame = |k: u64, gate: u64, copies: usize, filler: usize| {
-            let mut cmds = vec![Cmd::WaitValue { address: gate, comparison: 7, reference: k, wide: true }];
+            let mut cmds = vec![Cmd::WaitValue { address: gate, comparison: 7, reference: k, wide: true, mask: u32::MAX }];
             cmds.push(Cmd::CopyMemory { dst: small + 0x100 + 8 * k, src: gate, len: 8 });
             for _ in 0..copies {
                 cmds.push(Cmd::CopyMemory { dst: va + BIG, src: va, len: BIG });
@@ -5202,7 +5202,7 @@ mod tests {
             let held = round % 2 == 1;
             let gate = out + 0x800;
             put(gate, &[0]);
-            let mut cmds = if held { vec![Cmd::WaitValue { address: gate, comparison: 7, reference: 3, wide: false }] } else { Vec::new() };
+            let mut cmds = if held { vec![Cmd::WaitValue { address: gate, comparison: 7, reference: 3, wide: false, mask: u32::MAX }] } else { Vec::new() };
             cmds.extend(slow_work(va, BIG, 8));
             cmds.push(Cmd::CopyMemory { dst: out, src: win + 0x100, len: 16 });
             cmds.push(Cmd::Write { address: win + 0x40, value: 0xaa, bytes: 4 });
@@ -5263,7 +5263,7 @@ mod tests {
             let before = Recording { cmds, pipeline: 0 };
             let after = Recording {
                 cmds: vec![
-                    Cmd::WaitValue { address: gate, comparison: 7, reference: 3, wide: false },
+                    Cmd::WaitValue { address: gate, comparison: 7, reference: 3, wide: false, mask: u32::MAX },
                     Cmd::CopyMemory { dst: out + 0x100, src: win + 0x100, len: 16 },
                     Cmd::Write { address: win + 0x48, value: 0xcc, bytes: 4 },
                 ],
@@ -5321,7 +5321,7 @@ mod tests {
             super::super::lane::drain();
             // Another queue, after the move: waits for the 7 at the address.
             let waiting = Recording {
-                cmds: vec![Cmd::WaitValue { address: win + 0x50, comparison: 3, reference: 7, wide: false }, Cmd::Write { address: out, value: 1, bytes: 4 }],
+                cmds: vec![Cmd::WaitValue { address: win + 0x50, comparison: 3, reference: 7, wide: false, mask: u32::MAX }, Cmd::Write { address: out, value: 1, bytes: 4 }],
                 pipeline: 0,
             };
             super::super::lane::submit(gpu, queue + 1, &[&waiting]);
@@ -5393,7 +5393,7 @@ mod tests {
         // Queue 3: a write, then a wait for a value not there yet, then a write.
         let before = Recording {
             cmds: vec![
-                Cmd::WaitValue { address: va + 0x200, comparison: 7, reference: 5, wide: false },
+                Cmd::WaitValue { address: va + 0x200, comparison: 7, reference: 5, wide: false, mask: u32::MAX },
                 Cmd::Write { address: va + 0x204, value: 7, bytes: 4 },
             ],
             pipeline: 0,
@@ -5740,7 +5740,7 @@ mod tests {
             (Cmd::Barrier, none),
             (Cmd::CopyTexture { dst: at, src: at, at: [0; 3], source: None }, t),
             (Cmd::CopyImage { dst: 1, src: 2 }, t),
-            (Cmd::WaitValue { address: 0x100, comparison: 0, reference: 1, wide: false }, none),
+            (Cmd::WaitValue { address: 0x100, comparison: 0, reference: 1, wide: false, mask: u32::MAX }, none),
             (Cmd::Rt(Arc::new(crate::rt::Op::Copy { dest: 0x100, source: 0x200, mode: 0 })), Ran::RT),
         ];
         for (cmd, want) in &cases {

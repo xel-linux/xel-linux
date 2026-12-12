@@ -2404,11 +2404,20 @@ pub(crate) struct ValueWait {
     comparison: u32,
     reference: u64,
     wide: bool,
+    /// The bits of the observed word a 32-bit wait compares (the console's
+    /// `WaitValue` mask; all for a 64-bit wait). Unmasked, an EQUAL wait on a
+    /// word with other bits set was never met and its queue hung.
+    mask: u32,
 }
 
 impl ValueWait {
     pub(crate) fn new(address: u64, comparison: u32, reference: u64, wide: bool) -> ValueWait {
-        ValueWait { address, comparison, reference, wide }
+        ValueWait { address, comparison, reference, wide, mask: u32::MAX }
+    }
+
+    /// The same wait comparing only `mask`'s bits of a 32-bit word.
+    pub(crate) fn masked(self, mask: u32) -> ValueWait {
+        ValueWait { mask, ..self }
     }
 
     /// Whether the memory holds what is waited for now.
@@ -2481,7 +2490,7 @@ impl ValueWait {
         let (value, reference) = if self.wide {
             (value, self.reference)
         } else {
-            (value & 0xFFFF_FFFF, self.reference & 0xFFFF_FFFF)
+            (value & u64::from(self.mask), self.reference & 0xFFFF_FFFF)
         };
         match self.comparison {
             1 => false,
@@ -2499,13 +2508,8 @@ impl ValueWait {
 /// The waits lists recorded since their last reset, by list.
 static VALUE_WAITS: std::sync::Mutex<Vec<(usize, ValueWait)>> = std::sync::Mutex::new(Vec::new());
 
-fn wait_for(this: This, address: u64, comparison: u32, reference: u64, wide: bool) {
-    let wait = ValueWait {
-        address,
-        comparison,
-        reference,
-        wide,
-    };
+fn wait_for(this: This, address: u64, comparison: u32, reference: u64, wide: bool, mask: u32) {
+    let wait = ValueWait::new(address, comparison, reference, wide).masked(mask);
     static SEEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     if SEEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 12 {
         tracing::info!(
@@ -2513,6 +2517,7 @@ fn wait_for(this: This, address: u64, comparison: u32, reference: u64, wide: boo
             comparison,
             reference,
             wide,
+            mask = format_args!("{mask:#x}"),
             met = wait.met(),
             "a list waits for a memory value"
         );
@@ -2531,18 +2536,20 @@ fn wait_for(this: This, address: u64, comparison: u32, reference: u64, wide: boo
     cut(this, wait);
     #[cfg(not(windows))]
     {
-        rec(this, crate::vk::record::Cmd::WaitValue { address, comparison, reference, wide });
+        rec(this, crate::vk::record::Cmd::WaitValue { address, comparison, reference, wide, mask });
         VALUE_WAITS
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .push((this as usize, wait));
     }
 }
-extern "win64" fn wait_value(this: This, address: u64, comparison: u32, reference: u64) {
-    wait_for(this, address, comparison, reference, false);
+/// The console's `WaitValue(address, comparison, reference, mask, flags)`:
+/// a 32-bit reference and the mask of the observed word (as LARP reads it).
+extern "win64" fn wait_value(this: This, address: u64, comparison: u32, reference: u32, mask: u32, _flags: u32) {
+    wait_for(this, address, comparison, u64::from(reference), false, mask);
 }
 extern "win64" fn wait_value64(this: This, address: u64, comparison: u32, reference: u64) {
-    wait_for(this, address, comparison, reference, true);
+    wait_for(this, address, comparison, reference, true, u32::MAX);
 }
 
 extern "win64" fn barrier_groups(this: This, count: u32, groups: *const u8) {
@@ -2893,5 +2900,21 @@ mod tests {
         for object in [buffer, list, allocator] {
             assert_eq!(release(object), 0);
         }
+    }
+}
+
+#[cfg(test)]
+mod wait_mask_tests {
+    use super::ValueWait;
+
+    /// A 32-bit EQUAL wait compares only the mask's bits of the word.
+    #[test]
+    fn a_32_bit_wait_compares_the_masked_word() {
+        let wait = ValueWait::new(0, 3, 1, false);
+        assert!(!wait.holds_for(0x1234_0001));
+        assert!(wait.masked(0xFFFF).holds_for(0x1234_0001));
+        assert!(!wait.masked(0xFFFF).holds_for(0x1234_0002));
+        // A 64-bit wait is never masked.
+        assert!(!ValueWait::new(0, 3, 1, true).holds_for(0x1234_0001));
     }
 }
