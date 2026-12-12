@@ -197,8 +197,10 @@ pub(crate) fn get(gpu: &Gpu, t: vk::DescriptorType, data: Data, out: &mut [u8]) 
     unsafe { gpu.descriptors.get_descriptor(&info, out) };
 }
 
-/// `XEL_VK_SLOT_INDEX=0`: a view heap slot's descriptors are mirrored into
-/// each array at the slot, as before. Else (the default; never on Windows)
+/// `XEL_VK_SLOT_INDEX=1`: opt-in (off by default, never on Windows): two
+/// runs in two lost the device with it on (an SQC read fault in the
+/// descriptor buffers' window, 2026-12-11), none with it off. Off, a view
+/// heap slot's descriptors are mirrored into each array at the slot. On,
 /// each distinct record the title writes is made once into the arrays at an
 /// index of its own (an id), kept while a slot or the records made before
 /// name it, and a slot is mirrored by writing that id into the heap's table
@@ -215,7 +217,7 @@ pub(crate) fn slot_index_on() -> bool {
         return on;
     }
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| !cfg!(windows) && std::env::var("XEL_VK_SLOT_INDEX").map_or(true, |v| v.trim() != "0"))
+    *ON.get_or_init(|| !cfg!(windows) && std::env::var("XEL_VK_SLOT_INDEX").is_ok_and(|v| v.trim() == "1"))
 }
 
 #[cfg(test)]
