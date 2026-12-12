@@ -328,8 +328,24 @@ struct Voice {
     pcm: VecDeque<i16>,
     /// Samples per channel still to drop (start or loop subframe skips).
     skip: usize,
+    /// Out of input and flushed: idle until the title publishes a valid
+    /// input again (it may refill while the context stays enabled).
     ended: bool,
+    /// When the voice first found no valid input ([`dry_hold`]).
+    dry_since: Option<Instant>,
     trace: Trace,
+}
+
+/// `XEL_XMA_HOLD_MS` (default 50; none in tests): how long a voice out of
+/// input waits for the title's next buffer before its overlap is flushed and
+/// it ends (VODKA's LARP_XMA_HOLD_MS): a buffer late by a hitch then
+/// continues the stream instead of a flushed tail.
+fn dry_hold() -> std::time::Duration {
+    static HOLD: std::sync::OnceLock<std::time::Duration> = std::sync::OnceLock::new();
+    *HOLD.get_or_init(|| {
+        let ms = if cfg!(test) { 0 } else { std::env::var("XEL_XMA_HOLD_MS").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(50) };
+        std::time::Duration::from_millis(ms)
+    })
 }
 
 /// What a voice did, for the debug log when it is disabled.
@@ -427,6 +443,7 @@ impl Xma {
             pcm: VecDeque::new(),
             skip: context.field(1, 24, 3) as usize * xma::SUBFRAME_SAMPLES,
             ended: false,
+            dry_since: None,
             trace: Trace {
                 since: Instant::now(),
                 produced: 0,
@@ -547,16 +564,43 @@ fn pump(context: Context, voice: &mut Voice) {
     }
 }
 
-fn decode(context: Context, voice: &mut Voice) -> bool {
+/// Whether the voice has input to decode. Valid input restarts a voice that
+/// ended or was holding (as LARP and VODKA do: ours stayed silent once its
+/// input had run dry). Out of input, the title is told at once and the
+/// voice holds for [`dry_hold`] before its overlap is flushed and it ends.
+fn input_ready(context: Context, voice: &mut Voice, valid: u32) -> bool {
+    if valid != 0 {
+        if voice.dry_since.take().is_some() || voice.ended {
+            voice.ended = false;
+            voice.trace.ended_ms = None;
+            if context.field(2, 26, 5) == INPUT_INVALID {
+                context.set_field(2, 26, 6, 0);
+            }
+        }
+        return true;
+    }
     if voice.ended {
+        return false;
+    }
+    let since = *voice.dry_since.get_or_insert_with(|| {
+        context.set_field(2, 26, 5, INPUT_INVALID);
+        context.set_field(2, 31, 1, 1);
+        Instant::now()
+    });
+    since.elapsed() >= dry_hold()
+}
+
+fn decode(context: Context, voice: &mut Voice) -> bool {
+    let valid = context.field(0, 20, 2);
+    if !input_ready(context, voice, valid) {
         return false;
     }
     let channels = context.channels();
     let mut current = context.field(4, 31, 1);
-    let valid = context.field(0, 20, 2);
     if valid & (1 << current) == 0 {
         if valid & (1 << (1 - current)) == 0 {
-            // Out of input: the overlap tail, then nothing.
+            // Out of input past the hold: the overlap tail, then nothing.
+            voice.dry_since = None;
             if let Some(decoder) = &mut voice.decoder {
                 let mut tail = Vec::new();
                 decoder.flush(&mut tail);
@@ -1265,6 +1309,42 @@ mod tests {
         assert_eq!(AcpHalReleaseShapeContexts(), S_OK);
     }
 
+    /// A voice that ran out of input and ended starts again when the title
+    /// publishes valid input (it stayed silent for good before).
+    #[test]
+    fn an_ended_voice_resumes_on_valid_input() {
+        let mut words = [0u32; 16];
+        let context = Context(words.as_mut_ptr());
+        let mut voice = Voice {
+            decoder: None,
+            pcm: VecDeque::new(),
+            skip: 0,
+            ended: false,
+            dry_since: None,
+            trace: Trace {
+                since: Instant::now(),
+                produced: 0,
+                taken: 0,
+                takes: 0,
+                partial_takes: 0,
+                frames: 0,
+                bad_frames: 0,
+                peak: 0,
+                ended_ms: None,
+            },
+        };
+        // No valid input: the title is told, and (no hold in tests) the voice ends.
+        assert!(!decode(context, &mut voice));
+        assert!(voice.ended);
+        assert_eq!(context.field(2, 26, 5), INPUT_INVALID);
+        assert!(!decode(context, &mut voice), "idle while nothing is valid");
+        // Input 0 valid again: the voice is no longer ended or invalid.
+        context.set_field(0, 20, 1, 1);
+        assert!(input_ready(context, &mut voice, context.field(0, 20, 2)));
+        assert!(!voice.ended);
+        assert_eq!(context.field(2, 26, 6), 0);
+    }
+
     /// A loop over the first two frames, which ends after the second
     /// frame's second subframe and starts two subframes into the first.
     /// Each end of the loop is cut in its own frame.
@@ -1297,6 +1377,7 @@ mod tests {
             pcm: VecDeque::new(),
             skip: 0,
             ended: false,
+            dry_since: None,
             trace: Trace {
                 since: Instant::now(),
                 produced: 0,
