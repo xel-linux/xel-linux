@@ -159,7 +159,11 @@ pub(crate) fn landed(va: u64, linear: &[u8]) {
     let first = w.landed == 1;
     let first_nonzero = nonzero && !w.nonzero;
     w.nonzero |= nonzero;
-    if !first && !first_nonzero {
+    // `XEL_VK_COPYBACK_LOG=1`: every landing (to follow the exposure
+    // values through a scene).
+    static EVERY: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let every = *EVERY.get_or_init(|| std::env::var("XEL_VK_COPYBACK_LOG").is_ok_and(|v| v.trim() == "1"));
+    if !first && !first_nonzero && !every {
         return;
     }
     let (x, y, f) = w.kind;

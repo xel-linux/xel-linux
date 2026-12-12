@@ -118,8 +118,8 @@ These are set as environment variables, for example `XEL_LOG=info ./target/relea
 |---|---|
 | `XEL_LOG=info` | Log level (`error`, `warn`, `info`, `debug`, `trace`, or a `tracing` filter). |
 | `XEL_CONSOLE=series-x` | Console model the title sees: `series-x` (default) or `series-s` (less memory, 1080p, its own tiling and upscaler). |
-| `XEL_RESOLUTION=1440p` | Output resolution: `4k`, `1440p`, `1080p`, `936p`, `720p` or `native` (the title's saved one). Default 1440p on Series X, 1080p on Series S (which is held to 1080p and below). The HUD keeps its size. `XEL_OUTPUT=<w>x<h>` is the older name. |
-| `XEL_UI_SCALED=0` | Below 4K, lay the interface out for the output instead of at 4K scaled down. |
+| `XEL_RESOLUTION=1440p` | Output resolution: `4k`, `1440p`, `1080p`, `936p`, `720p` or `native` (the title's saved one). Default 1440p on Series X, 1080p on Series S (which is held to 1080p and below). `XEL_OUTPUT=<w>x<h>` is the older name. |
+| `XEL_UI_SCALED=1` | Below 4K, lay the interface out at 4K and scale it down, so the HUD keeps its size. Off by default: it currently leaves the title on a black screen at start. |
 | `XEL_SERIES_S_TAA=1` | On Series S, the title's own upscaler instead of FidelityFX (as on Series X). |
 | `XEL_DATA=<dir>` | Where saves and settings are kept. |
 | `XEL_SHADER_CACHE=<dir>` | Where translated shaders are cached. |
@@ -134,7 +134,7 @@ time if something looks wrong; those off by default are opt-in for testing.
 
 | Variable | Default | What it does |
 |---|---|---|
-| `XEL_F16_ROUND` | native | Half-precision shader maths runs natively on the GPU. `=exact` rounds every result as before (slower, use it to rule out precision artefacts). |
+| `XEL_F16_ROUND=native` | off (exact) | Half-precision shader maths on the GPU's own 16-bit conversion instead of the console's rounding spelled out. Faster, but it brings back the mouth bug in close-ups (teeth through the lip), so it is opt-in. |
 | `XEL_VK_MERGE_INDIRECT` | on | Runs of the title's single-draw `ExecuteIndirect`s (thousands a frame) go to the GPU as one multi-draw. `=0` turns it off. |
 | `XEL_VK_DEPTH_TWIN` | on | A pass that cannot write depth no longer ends with a copy of the depth image into the copies shaders read it through. `=0` turns it off. |
 | `XEL_VK_CLAMPS` | on | Fewer passes of the program that bounds the title's indirect arguments, and fewer barriers around them. `=0` turns it off. |
